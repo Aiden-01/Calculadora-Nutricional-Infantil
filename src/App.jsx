@@ -29,7 +29,7 @@ const initialValues = {
   assessmentDate: todayInputValue(),
   weight: '',
   weightOunces: '0',
-  weightUnit: 'kg',
+  weightUnit: 'lb',
   lengthHeight: '',
   measurementMode: 'lying',
 }
@@ -132,9 +132,9 @@ function App() {
       sex: 'female',
       dateOfBirth: '2023-07-28',
       assessmentDate: '2026-07-28',
-      weight: '9.1',
-      weightOunces: '0',
-      weightUnit: 'kg',
+      weight: '20',
+      weightOunces: '1',
+      weightUnit: 'lb',
       lengthHeight: '85',
       measurementMode: 'standing',
     })
@@ -342,8 +342,8 @@ function App() {
                     <legend className="sr-only">Unidad de peso</legend>
                     <div className="flex rounded-lg bg-slate-100 p-0.5">
                       {[
-                        { value: 'kg', label: 'kg' },
                         { value: 'lb', label: 'lb' },
+                        { value: 'kg', label: 'kg' },
                       ].map((unit) => (
                         <label
                           key={unit.value}
