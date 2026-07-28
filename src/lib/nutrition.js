@@ -1,0 +1,361 @@
+import { loadTable, lookupLms, normalCdf } from '@pedi-growth/core'
+import {
+  differenceInDays,
+  formatAge,
+  isBeforeFifthBirthday,
+  parseDateInput,
+} from './dates.js'
+
+const INDICATORS = {
+  ACUTE: 'weight-for-length-height',
+  HEIGHT_AGE: 'length-height-for-age',
+  WEIGHT_AGE: 'weight-for-age',
+  BMI_AGE: 'bmi-for-age',
+}
+
+const PLAUSIBILITY_LIMITS = {
+  [INDICATORS.ACUTE]: { min: -5, max: 5 },
+  [INDICATORS.HEIGHT_AGE]: { min: -6, max: 6 },
+  [INDICATORS.WEIGHT_AGE]: { min: -6, max: 5 },
+  [INDICATORS.BMI_AGE]: { min: -5, max: 5 },
+}
+
+function computePreciseZScore(measurement, { L, M, S }) {
+  let zScore =
+    Math.abs(L) < 1e-10
+      ? Math.log(measurement / M) / S
+      : ((measurement / M) ** L - 1) / (L * S)
+
+  if (Math.abs(zScore) > 3) {
+    const valueAtDeviation = (deviation) =>
+      Math.abs(L) < 1e-10
+        ? M * Math.exp(S * deviation)
+        : M * (1 + L * S * deviation) ** (1 / L)
+
+    const positive3 = valueAtDeviation(3)
+    const positive2 = valueAtDeviation(2)
+    const negative3 = valueAtDeviation(-3)
+    const negative2 = valueAtDeviation(-2)
+
+    zScore =
+      zScore > 3
+        ? 3 + (measurement - positive3) / (positive3 - positive2)
+        : -3 + (measurement - negative3) / (negative2 - negative3)
+  }
+
+  return zScore
+}
+
+async function calculateWhoZScore({ tableName, index, measurement }) {
+  const table = await loadTable(tableName)
+  const lms = lookupLms(table, index)
+  if (!lms) return null
+
+  const zScore = computePreciseZScore(measurement, lms)
+  if (!Number.isFinite(zScore)) return null
+
+  return {
+    zScore,
+    percentile: Math.round(normalCdf(zScore) * 1000) / 10,
+  }
+}
+
+export function validateAssessment(values) {
+  const errors = {}
+  const dateOfBirth = parseDateInput(values.dateOfBirth)
+  const assessmentDate = parseDateInput(values.assessmentDate)
+  const weight = Number(values.weight)
+  const lengthHeight = Number(values.lengthHeight)
+
+  if (!['male', 'female'].includes(values.sex)) {
+    errors.sex = 'Selecciona el sexo registrado al nacer.'
+  }
+
+  if (!dateOfBirth) errors.dateOfBirth = 'Ingresa una fecha de nacimiento válida.'
+  if (!assessmentDate) errors.assessmentDate = 'Ingresa una fecha de evaluación válida.'
+
+  if (dateOfBirth && assessmentDate) {
+    if (assessmentDate < dateOfBirth) {
+      errors.assessmentDate = 'La evaluación no puede ser anterior al nacimiento.'
+    } else if (!isBeforeFifthBirthday(dateOfBirth, assessmentDate)) {
+      errors.dateOfBirth = 'Esta versión está diseñada para niños y niñas menores de 5 años.'
+    }
+  }
+
+  if (!Number.isFinite(weight) || weight <= 0) {
+    errors.weight = 'Ingresa el peso en kilogramos.'
+  } else if (weight < 0.5 || weight > 60) {
+    errors.weight = 'Verifica el peso ingresado; está fuera del rango esperado.'
+  }
+
+  if (!Number.isFinite(lengthHeight) || lengthHeight <= 0) {
+    errors.lengthHeight = 'Ingresa la longitud o talla en centímetros.'
+  } else if (lengthHeight < 30 || lengthHeight > 130) {
+    errors.lengthHeight = 'Verifica la medición; está fuera del rango esperado.'
+  }
+
+  if (!['lying', 'standing'].includes(values.measurementMode)) {
+    errors.measurementMode = 'Selecciona cómo se realizó la medición.'
+  }
+
+  return errors
+}
+
+export function expectedMeasurementMode(ageInDays) {
+  return ageInDays < 731 ? 'lying' : 'standing'
+}
+
+export function adjustLengthHeight(lengthHeight, ageInDays, measurementMode) {
+  const expectedMode = expectedMeasurementMode(ageInDays)
+
+  if (expectedMode === measurementMode) {
+    return { adjusted: lengthHeight, correction: 0, expectedMode }
+  }
+
+  const correction = expectedMode === 'lying' ? 0.7 : -0.7
+  return {
+    adjusted: Math.round((lengthHeight + correction) * 10) / 10,
+    correction,
+    expectedMode,
+  }
+}
+
+function classifyAcute(zScore) {
+  if (zScore < -3) {
+    return {
+      label: 'Desnutrición aguda severa',
+      shortLabel: 'DA severa',
+      tone: 'critical',
+      description: 'Peso para la longitud/talla por debajo de −3 DE.',
+    }
+  }
+  if (zScore < -2) {
+    return {
+      label: 'Desnutrición aguda moderada',
+      shortLabel: 'DA moderada',
+      tone: 'danger',
+      description: 'Peso para la longitud/talla entre −3 y −2 DE.',
+    }
+  }
+  if (zScore <= 1) {
+    return {
+      label: 'Estado nutricional normal',
+      shortLabel: 'Normal',
+      tone: 'healthy',
+      description: 'Peso para la longitud/talla entre −2 y +1 DE.',
+    }
+  }
+  if (zScore <= 2) {
+    return {
+      label: 'Riesgo de sobrepeso',
+      shortLabel: 'Riesgo de sobrepeso',
+      tone: 'warning',
+      description: 'Peso para la longitud/talla por encima de +1 y hasta +2 DE.',
+    }
+  }
+  if (zScore <= 3) {
+    return {
+      label: 'Sobrepeso',
+      shortLabel: 'Sobrepeso',
+      tone: 'warning',
+      description: 'Peso para la longitud/talla por encima de +2 y hasta +3 DE.',
+    }
+  }
+  return {
+    label: 'Obesidad',
+    shortLabel: 'Obesidad',
+    tone: 'danger',
+    description: 'Peso para la longitud/talla por encima de +3 DE.',
+  }
+}
+
+function classifyHeightAge(zScore) {
+  if (zScore < -3) {
+    return {
+      label: 'Retardo de crecimiento severo',
+      shortLabel: 'Retardo severo',
+      tone: 'critical',
+      description: 'Longitud/talla para la edad por debajo de −3 DE.',
+    }
+  }
+  if (zScore < -2) {
+    return {
+      label: 'Retardo de crecimiento moderado',
+      shortLabel: 'Retardo moderado',
+      tone: 'danger',
+      description: 'Longitud/talla para la edad entre −3 y −2 DE.',
+    }
+  }
+  return {
+    label: 'Longitud/talla adecuada para la edad',
+    shortLabel: 'Talla adecuada',
+    tone: 'healthy',
+    description: 'Longitud/talla para la edad igual o superior a −2 DE.',
+  }
+}
+
+function classifyWeightAge(zScore) {
+  if (zScore < -3) {
+    return {
+      label: 'Bajo peso severo para la edad',
+      shortLabel: 'Bajo peso severo',
+      tone: 'critical',
+      description: 'Peso para la edad por debajo de −3 DE.',
+    }
+  }
+  if (zScore < -2) {
+    return {
+      label: 'Bajo peso para la edad',
+      shortLabel: 'Bajo peso',
+      tone: 'danger',
+      description: 'Peso para la edad entre −3 y −2 DE.',
+    }
+  }
+  if (zScore <= 2) {
+    return {
+      label: 'Peso adecuado para la edad',
+      shortLabel: 'Peso adecuado',
+      tone: 'healthy',
+      description: 'Peso para la edad entre −2 y +2 DE.',
+    }
+  }
+  return {
+    label: 'Peso elevado para la edad',
+    shortLabel: 'Peso elevado',
+    tone: 'warning',
+    description: 'Peso para la edad por encima de +2 DE; no diagnostica sobrepeso por sí solo.',
+  }
+}
+
+function createIndicator(result, metadata, classification) {
+  if (!result) return null
+
+  const limits = PLAUSIBILITY_LIMITS[metadata.key]
+  return {
+    ...metadata,
+    zScore: result.zScore,
+    percentile: result.percentile,
+    classification: classification(result.zScore),
+    implausible: result.zScore < limits.min || result.zScore > limits.max,
+  }
+}
+
+export async function evaluateNutrition(values) {
+  const errors = validateAssessment(values)
+  if (Object.keys(errors).length > 0) {
+    const validationError = new Error('Hay datos pendientes de revisar.')
+    validationError.validationErrors = errors
+    throw validationError
+  }
+
+  const dateOfBirth = parseDateInput(values.dateOfBirth)
+  const assessmentDate = parseDateInput(values.assessmentDate)
+  const ageInDays = differenceInDays(dateOfBirth, assessmentDate)
+  const weight = Number(values.weight)
+  const measuredLengthHeight = Number(values.lengthHeight)
+  const adjustment = adjustLengthHeight(
+    measuredLengthHeight,
+    ageInDays,
+    values.measurementMode,
+  )
+  const lengthHeight = adjustment.adjusted
+  const bmi = weight / (lengthHeight / 100) ** 2
+  const sex = values.sex
+  const sexKey = sex === 'male' ? 'boys' : 'girls'
+  const acuteTable = ageInDays < 731 ? `wfl-${sexKey}` : `wfh-${sexKey}`
+
+  const [acuteResult, heightAgeResult, weightAgeResult, bmiAgeResult] = await Promise.all([
+    calculateWhoZScore({
+      tableName: acuteTable,
+      index: lengthHeight,
+      measurement: weight,
+    }),
+    calculateWhoZScore({
+      tableName: `lhfa-${sexKey}-0-5`,
+      index: ageInDays,
+      measurement: lengthHeight,
+    }),
+    calculateWhoZScore({
+      tableName: `wfa-${sexKey}-0-5`,
+      index: ageInDays,
+      measurement: weight,
+    }),
+    calculateWhoZScore({
+      tableName: `bfa-${sexKey}-0-5`,
+      index: ageInDays,
+      measurement: bmi,
+    }),
+  ])
+
+  const indicators = [
+    createIndicator(
+      acuteResult,
+      {
+        key: INDICATORS.ACUTE,
+        name: ageInDays < 731 ? 'Peso para longitud' : 'Peso para talla',
+        abbreviation: ageInDays < 731 ? 'P/L' : 'P/T',
+        meaning: 'Estado nutricional actual',
+      },
+      classifyAcute,
+    ),
+    createIndicator(
+      heightAgeResult,
+      {
+        key: INDICATORS.HEIGHT_AGE,
+        name: ageInDays < 731 ? 'Longitud para edad' : 'Talla para edad',
+        abbreviation: ageInDays < 731 ? 'L/E' : 'T/E',
+        meaning: 'Crecimiento longitudinal',
+      },
+      classifyHeightAge,
+    ),
+    createIndicator(
+      weightAgeResult,
+      {
+        key: INDICATORS.WEIGHT_AGE,
+        name: 'Peso para edad',
+        abbreviation: 'P/E',
+        meaning: 'Crecimiento y peso global',
+      },
+      classifyWeightAge,
+    ),
+  ].filter(Boolean)
+
+  const bmiIndicator = createIndicator(
+    bmiAgeResult,
+    {
+      key: INDICATORS.BMI_AGE,
+      name: 'IMC para edad',
+      abbreviation: 'IMC/E',
+      meaning: 'Indicador complementario',
+    },
+    classifyAcute,
+  )
+
+  return {
+    age: {
+      days: ageInDays,
+      months: Math.floor(ageInDays / 30.4375),
+      formatted: formatAge(dateOfBirth, assessmentDate),
+    },
+    measurements: {
+      weight,
+      measuredLengthHeight,
+      adjustedLengthHeight: lengthHeight,
+      adjustment,
+      bmi: Math.round(bmi * 100) / 100,
+      mode: values.measurementMode,
+    },
+    indicators,
+    bmiIndicator,
+    acuteAvailable: Boolean(acuteResult),
+    hasImplausibleValue:
+      indicators.some((indicator) => indicator.implausible) || bmiIndicator?.implausible,
+  }
+}
+
+export const __testing = {
+  classifyAcute,
+  classifyHeightAge,
+  classifyWeightAge,
+  computePreciseZScore,
+}
