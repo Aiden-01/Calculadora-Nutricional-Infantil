@@ -55,6 +55,16 @@ npm run preview
 El archivo `vercel.json` ya define `npm run build` y la carpeta de salida
 `dist`.
 
+## Uso sin conexión
+
+Después de abrir la versión publicada una vez con internet, el navegador guarda
+únicamente los archivos de la aplicación y las tablas OMS. La calculadora puede
+abrirse y realizar evaluaciones posteriormente sin conexión.
+
+Las mediciones ingresadas no se almacenan. El Service Worker solo conserva los
+recursos necesarios para ejecutar la aplicación y los actualiza cuando vuelve a
+haber conexión y se publica una versión nueva.
+
 ## Base metodológica
 
 - [OMS: Patrones de crecimiento infantil](https://www.who.int/tools/child-growth-standards)

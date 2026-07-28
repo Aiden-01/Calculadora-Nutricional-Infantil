@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -12,10 +12,12 @@ import {
   Ruler,
   Scale,
   Sparkles,
+  WifiOff,
 } from 'lucide-react'
 import NutriCalcMark from './components/NutriCalcMark.jsx'
 import ResultCard from './components/ResultCard.jsx'
 import { todayInputValue } from './lib/dates.js'
+import { OFFLINE_READY_EVENT, offlineSupportIsReady } from './pwa.js'
 import {
   evaluateNutrition,
   kilogramsToPoundsAndOunces,
@@ -49,8 +51,31 @@ function App() {
   const [result, setResult] = useState(null)
   const [isLoading, setIsLoading] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const [offlineReady, setOfflineReady] = useState(offlineSupportIsReady)
+  const [isOnline, setIsOnline] = useState(
+    () => typeof navigator === 'undefined' || navigator.onLine,
+  )
 
   const today = useMemo(() => todayInputValue(), [])
+
+  useEffect(() => {
+    const markOfflineReady = () => setOfflineReady(true)
+    const markOnline = () => setIsOnline(true)
+    const markOffline = () => setIsOnline(false)
+
+    if (offlineSupportIsReady()) markOfflineReady()
+
+    window.addEventListener(OFFLINE_READY_EVENT, markOfflineReady)
+    window.addEventListener('online', markOnline)
+    window.addEventListener('offline', markOffline)
+
+    return () => {
+      window.removeEventListener(OFFLINE_READY_EVENT, markOfflineReady)
+      window.removeEventListener('online', markOnline)
+      window.removeEventListener('offline', markOffline)
+    }
+  }, [])
+
   const convertedWeight = useMemo(() => {
     if (!String(values.weight).trim()) return null
 
@@ -221,6 +246,12 @@ function App() {
             <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-600">
               0–59 meses
             </span>
+            {offlineReady && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+                <WifiOff size={13} />
+                {isOnline ? 'Listo sin internet' : 'Funcionando sin conexión'}
+              </span>
+            )}
           </div>
           <h1 className="text-[2.25rem] font-black leading-[1.05] tracking-[-0.04em] text-slate-950 sm:text-5xl">
             Evaluación nutricional{' '}
