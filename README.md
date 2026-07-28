@@ -14,9 +14,10 @@ solicita datos identificables del paciente y no almacena las mediciones.
 - Peso para edad (P/E): bajo peso global y seguimiento del crecimiento.
 - IMC para edad como indicador complementario.
 - Puntaje Z, percentil y escala visual para cada indicador.
+- Ingreso de peso en kilogramos o en libras y onzas con conversión automática.
 - Ajuste de 0.7 cm cuando la posición de medición no corresponde a la esperada
   para la edad.
-- Alerta por puntajes biológicamente improbables.
+- Bloqueo de resultados con puntajes fuera de los límites de plausibilidad OMS.
 
 ## Tecnologías
 

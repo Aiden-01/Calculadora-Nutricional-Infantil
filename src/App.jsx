@@ -13,11 +13,13 @@ import {
   Scale,
   Sparkles,
 } from 'lucide-react'
+import NutriCalcMark from './components/NutriCalcMark.jsx'
 import ResultCard from './components/ResultCard.jsx'
 import { todayInputValue } from './lib/dates.js'
 import {
   evaluateNutrition,
-  expectedMeasurementMode,
+  kilogramsToPoundsAndOunces,
+  poundsAndOuncesToKilograms,
   validateAssessment,
 } from './lib/nutrition.js'
 
@@ -26,13 +28,19 @@ const initialValues = {
   dateOfBirth: '',
   assessmentDate: todayInputValue(),
   weight: '',
+  weightOunces: '0',
+  weightUnit: 'kg',
   lengthHeight: '',
   measurementMode: 'lying',
 }
 
-function FieldError({ message }) {
+function FieldError({ id, message }) {
   if (!message) return null
-  return <p className="mt-1.5 text-xs font-medium text-rose-600">{message}</p>
+  return (
+    <p id={id} role="alert" className="mt-1.5 text-xs font-medium text-rose-600">
+      {message}
+    </p>
+  )
 }
 
 function App() {
@@ -43,6 +51,21 @@ function App() {
   const [submitError, setSubmitError] = useState('')
 
   const today = useMemo(() => todayInputValue(), [])
+  const convertedWeight = useMemo(() => {
+    if (!String(values.weight).trim()) return null
+
+    if (values.weightUnit === 'kg') {
+      const converted = kilogramsToPoundsAndOunces(values.weight)
+      if (!Number.isFinite(converted.pounds) || converted.pounds < 0) return null
+      return `${converted.pounds} lb ${converted.ounces} oz`
+    }
+
+    const ounces = Number(values.weightOunces)
+    if (!Number.isInteger(ounces) || ounces < 0 || ounces > 15) return null
+    const converted = poundsAndOuncesToKilograms(values.weight, ounces)
+    if (!Number.isFinite(converted) || converted <= 0) return null
+    return `${converted.toFixed(2)} kg`
+  }, [values.weight, values.weightOunces, values.weightUnit])
 
   function updateField(event) {
     const { name, value } = event.target
@@ -51,12 +74,67 @@ function App() {
     setSubmitError('')
   }
 
+  function updateWeightUnit(event) {
+    const nextUnit = event.target.value
+
+    setValues((current) => {
+      if (current.weightUnit === nextUnit) return current
+
+      if (!String(current.weight).trim()) {
+        return { ...current, weightUnit: nextUnit, weightOunces: '0' }
+      }
+
+      if (nextUnit === 'lb') {
+        const converted = kilogramsToPoundsAndOunces(current.weight)
+        return {
+          ...current,
+          weightUnit: nextUnit,
+          weight: Number.isFinite(converted.pounds)
+            ? String(converted.pounds)
+            : current.weight,
+          weightOunces: Number.isFinite(converted.ounces)
+            ? String(converted.ounces)
+            : '0',
+        }
+      }
+
+      const converted = poundsAndOuncesToKilograms(
+        current.weight,
+        current.weightOunces,
+      )
+      return {
+        ...current,
+        weightUnit: nextUnit,
+        weight: Number.isFinite(converted) ? converted.toFixed(2) : current.weight,
+        weightOunces: '0',
+      }
+    })
+    setErrors((current) => ({
+      ...current,
+      weight: undefined,
+      weightOunces: undefined,
+      weightUnit: undefined,
+    }))
+    setSubmitError('')
+  }
+
+  function focusFirstError(validationErrors) {
+    const firstField = Object.keys(validationErrors)[0]
+    if (!firstField) return
+
+    requestAnimationFrame(() => {
+      document.querySelector(`[name="${firstField}"]`)?.focus()
+    })
+  }
+
   function loadExample() {
     setValues({
       sex: 'female',
       dateOfBirth: '2023-07-28',
       assessmentDate: '2026-07-28',
       weight: '9.1',
+      weightOunces: '0',
+      weightUnit: 'kg',
       lengthHeight: '85',
       measurementMode: 'standing',
     })
@@ -76,9 +154,15 @@ function App() {
     event.preventDefault()
     const validationErrors = validateAssessment(values)
     setErrors(validationErrors)
-    setSubmitError('')
 
-    if (Object.keys(validationErrors).length > 0) return
+    if (Object.keys(validationErrors).length > 0) {
+      setResult(null)
+      setSubmitError('Completa o corrige los campos marcados para continuar.')
+      focusFirstError(validationErrors)
+      return
+    }
+
+    setSubmitError('')
 
     setIsLoading(true)
     try {
@@ -93,6 +177,12 @@ function App() {
     } catch (error) {
       if (error.validationErrors) {
         setErrors(error.validationErrors)
+        setResult(null)
+        setSubmitError(
+          error.message ||
+            'Las mediciones ingresadas no permiten obtener un resultado confiable.',
+        )
+        focusFirstError(error.validationErrors)
       } else {
         setSubmitError('No fue posible completar el cálculo. Revisa los datos e inténtalo de nuevo.')
       }
@@ -101,22 +191,13 @@ function App() {
     }
   }
 
-  const ageHint = useMemo(() => {
-    if (!values.dateOfBirth || !values.assessmentDate) return null
-    const birth = new Date(`${values.dateOfBirth}T00:00:00`)
-    const assessment = new Date(`${values.assessmentDate}T00:00:00`)
-    if (Number.isNaN(birth.getTime()) || assessment < birth) return null
-    const days = Math.floor((assessment - birth) / 86_400_000)
-    return expectedMeasurementMode(days)
-  }, [values.dateOfBirth, values.assessmentDate])
-
   return (
     <div className="min-h-screen text-slate-800">
       <header className="border-b border-white/70 bg-white/75 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <span className="grid size-11 place-items-center rounded-2xl bg-teal-900 text-white shadow-lg shadow-teal-900/15">
-              <Activity size={23} />
+              <NutriCalcMark className="size-7" />
             </span>
             <div>
               <p className="font-bold tracking-tight text-slate-900">NutriCalc</p>
@@ -154,6 +235,7 @@ function App() {
         <div className="grid items-start gap-5 sm:gap-7 lg:grid-cols-[410px_minmax(0,1fr)]">
           <form
             onSubmit={handleSubmit}
+            noValidate
             className="min-w-0 rounded-[24px] border border-white/80 bg-white p-4 shadow-[0_22px_70px_rgba(24,64,68,0.10)] min-[380px]:p-5 sm:rounded-[30px] sm:p-6 lg:sticky lg:top-5"
           >
             <div className="mb-6 flex flex-col items-start gap-3 min-[380px]:flex-row min-[380px]:justify-between min-[380px]:gap-4">
@@ -218,10 +300,12 @@ function App() {
                   name="dateOfBirth"
                   value={values.dateOfBirth}
                   max={values.assessmentDate || today}
-                  onChange={updateField}
+                  onInput={updateField}
+                  aria-invalid={Boolean(errors.dateOfBirth)}
+                  aria-describedby={errors.dateOfBirth ? 'dateOfBirth-error' : undefined}
                   className="form-control"
                 />
-                <FieldError message={errors.dateOfBirth} />
+                <FieldError id="dateOfBirth-error" message={errors.dateOfBirth} />
               </label>
 
               <label className="block">
@@ -235,36 +319,135 @@ function App() {
                   value={values.assessmentDate}
                   min={values.dateOfBirth || undefined}
                   max={today}
-                  onChange={updateField}
+                  onInput={updateField}
+                  aria-invalid={Boolean(errors.assessmentDate)}
+                  aria-describedby={errors.assessmentDate ? 'assessmentDate-error' : undefined}
                   className="form-control"
                 />
-                <FieldError message={errors.assessmentDate} />
+                <FieldError id="assessmentDate-error" message={errors.assessmentDate} />
               </label>
             </div>
 
             <div className="mt-5 grid grid-cols-1 gap-4 min-[390px]:grid-cols-2">
-              <label className="block">
-                <span className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700">
-                  <Scale size={16} className="text-teal-700" />
-                  Peso
-                </span>
-                <div className="relative">
-                  <input
-                    inputMode="decimal"
-                    type="number"
-                    name="weight"
-                    value={values.weight}
-                    min="0.5"
-                    max="60"
-                    step="0.01"
-                    placeholder="Ej. 12.4"
-                    onChange={updateField}
-                    className="form-control pr-11"
-                  />
-                  <span className="unit-label">kg</span>
+              <div className="min-w-0">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="weight"
+                    className="flex items-center gap-2 text-sm font-semibold text-slate-700"
+                  >
+                    <Scale size={16} className="text-teal-700" />
+                    Peso
+                  </label>
+                  <fieldset>
+                    <legend className="sr-only">Unidad de peso</legend>
+                    <div className="flex rounded-lg bg-slate-100 p-0.5">
+                      {[
+                        { value: 'kg', label: 'kg' },
+                        { value: 'lb', label: 'lb' },
+                      ].map((unit) => (
+                        <label
+                          key={unit.value}
+                          className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                            values.weightUnit === unit.value
+                              ? 'bg-white text-teal-800 shadow-sm'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          <input
+                            className="sr-only"
+                            type="radio"
+                            name="weightUnit"
+                            value={unit.value}
+                            checked={values.weightUnit === unit.value}
+                            onChange={updateWeightUnit}
+                          />
+                          {unit.label}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
                 </div>
-                <FieldError message={errors.weight} />
-              </label>
+                {values.weightUnit === 'kg' ? (
+                  <div className="relative">
+                    <input
+                      id="weight"
+                      inputMode="decimal"
+                      type="number"
+                      name="weight"
+                      value={values.weight}
+                      min="0.5"
+                      max="60"
+                      step="0.01"
+                      placeholder="Ej. 12.4"
+                      onChange={updateField}
+                      aria-invalid={Boolean(errors.weight)}
+                      aria-describedby={
+                        errors.weight ? 'weight-error weight-conversion' : 'weight-conversion'
+                      }
+                      className="form-control pr-11"
+                    />
+                    <span className="unit-label">kg</span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="relative min-w-0">
+                      <input
+                        id="weight"
+                        inputMode="numeric"
+                        type="number"
+                        name="weight"
+                        value={values.weight}
+                        min="0"
+                        max="132"
+                        step="1"
+                        placeholder="Ej. 20"
+                        onChange={updateField}
+                        aria-label="Libras"
+                        aria-invalid={Boolean(errors.weight)}
+                        aria-describedby={
+                          errors.weight
+                            ? 'weight-error weight-conversion'
+                            : 'weight-conversion'
+                        }
+                        className="form-control pr-10"
+                      />
+                      <span className="unit-label">lb</span>
+                    </div>
+                    <div className="relative min-w-0">
+                      <input
+                        id="weightOunces"
+                        inputMode="numeric"
+                        type="number"
+                        name="weightOunces"
+                        value={values.weightOunces}
+                        min="0"
+                        max="15"
+                        step="1"
+                        placeholder="Ej. 1"
+                        onChange={updateField}
+                        aria-label="Onzas"
+                        aria-invalid={Boolean(errors.weightOunces)}
+                        aria-describedby={
+                          errors.weightOunces
+                            ? 'weightOunces-error weight-conversion'
+                            : 'weight-conversion'
+                        }
+                        className="form-control pr-10"
+                      />
+                      <span className="unit-label">oz</span>
+                    </div>
+                  </div>
+                )}
+                <p
+                  id="weight-conversion"
+                  aria-live="polite"
+                  className="mt-1.5 min-h-4 text-xs font-semibold text-teal-700"
+                >
+                  {convertedWeight ? `Equivale a ${convertedWeight}` : 'La conversión aparecerá aquí'}
+                </p>
+                <FieldError id="weight-error" message={errors.weight || errors.weightUnit} />
+                <FieldError id="weightOunces-error" message={errors.weightOunces} />
+              </div>
 
               <label className="block">
                 <span className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700">
@@ -282,25 +465,20 @@ function App() {
                     step="0.1"
                     placeholder="Ej. 86.5"
                     onChange={updateField}
+                    aria-invalid={Boolean(errors.lengthHeight)}
+                    aria-describedby={errors.lengthHeight ? 'lengthHeight-error' : undefined}
                     className="form-control pr-11"
                   />
                   <span className="unit-label">cm</span>
                 </div>
-                <FieldError message={errors.lengthHeight} />
+                <FieldError id="lengthHeight-error" message={errors.lengthHeight} />
               </label>
             </div>
 
             <fieldset className="mt-5">
-              <div className="flex flex-col items-start gap-1 min-[400px]:flex-row min-[400px]:items-center min-[400px]:justify-between min-[400px]:gap-3">
-                <legend className="text-sm font-semibold text-slate-700">
-                  Posición de medición
-                </legend>
-                {ageHint && (
-                  <span className="text-[11px] font-semibold text-teal-700">
-                    Recomendada: {ageHint === 'lying' ? 'acostado' : 'de pie'}
-                  </span>
-                )}
-              </div>
+              <legend className="text-sm font-semibold text-slate-700">
+                Posición de medición
+              </legend>
               <div className="mt-2.5 grid grid-cols-2 gap-3">
                 {[
                   { value: 'lying', label: 'Acostado', detail: 'Longitud' },
@@ -331,7 +509,10 @@ function App() {
             </fieldset>
 
             {submitError && (
-              <div className="mt-4 flex gap-2 rounded-2xl bg-rose-50 p-3 text-sm text-rose-700">
+              <div
+                role="alert"
+                className="mt-4 flex gap-2 rounded-2xl bg-rose-50 p-3 text-sm text-rose-700"
+              >
                 <AlertTriangle className="mt-0.5 shrink-0" size={17} />
                 {submitError}
               </div>
@@ -400,6 +581,10 @@ function App() {
                       <div className="rounded-2xl bg-white/8 px-3 py-2.5">
                         <p className="text-[10px] font-semibold uppercase text-teal-200">Peso</p>
                         <p className="mt-0.5 font-bold">{result.measurements.weight} kg</p>
+                        <p className="mt-0.5 text-[10px] font-semibold text-teal-100/70">
+                          {result.measurements.weightPounds} lb{' '}
+                          {result.measurements.weightOunces} oz
+                        </p>
                       </div>
                       <div className="rounded-2xl bg-white/8 px-3 py-2.5">
                         <p className="text-[10px] font-semibold uppercase text-teal-200">
@@ -416,19 +601,6 @@ function App() {
                     </div>
                   </div>
                 </div>
-
-                {result.hasImplausibleValue && (
-                  <div className="flex gap-3 rounded-[24px] border border-amber-200 bg-amber-50 p-4 text-amber-900">
-                    <AlertTriangle className="mt-0.5 shrink-0 text-amber-700" size={21} />
-                    <div>
-                      <p className="font-bold">Verifica las mediciones</p>
-                      <p className="mt-1 text-sm leading-6 text-amber-800">
-                        Uno o más puntajes están fuera de los límites de plausibilidad de la OMS.
-                        Confirma fecha, sexo, peso y longitud/talla antes de usar el resultado.
-                      </p>
-                    </div>
-                  </div>
-                )}
 
                 {!result.acuteAvailable && (
                   <div className="flex gap-3 rounded-[24px] border border-amber-200 bg-amber-50 p-4 text-amber-900">
@@ -537,6 +709,10 @@ function App() {
           <p>
             Herramienta de apoyo. Ante signos de peligro o resultados extremos, confirma las
             mediciones y aplica el protocolo clínico institucional vigente.
+          </p>
+          <p className="pt-2 text-slate-600">
+            © 2026 <strong className="font-bold text-slate-800">hercor.nexus</strong> — Todos los
+            derechos reservados
           </p>
         </div>
       </footer>

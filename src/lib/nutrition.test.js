@@ -4,6 +4,8 @@ import {
   __testing,
   adjustLengthHeight,
   evaluateNutrition,
+  kilogramsToPoundsAndOunces,
+  poundsAndOuncesToKilograms,
   validateAssessment,
 } from './nutrition.js'
 
@@ -45,6 +47,53 @@ describe('ajuste por posición', () => {
   })
 })
 
+describe('validación de entradas', () => {
+  it('muestra errores específicos para los campos obligatorios vacíos', () => {
+    const errors = validateAssessment({
+      sex: 'male',
+      dateOfBirth: '',
+      assessmentDate: '',
+      weight: '',
+      weightOunces: '0',
+      weightUnit: 'kg',
+      lengthHeight: '',
+      measurementMode: 'lying',
+    })
+
+    expect(errors.dateOfBirth).toMatch(/obligatoria/)
+    expect(errors.assessmentDate).toMatch(/obligatoria/)
+    expect(errors.weight).toMatch(/obligatorio/)
+    expect(errors.lengthHeight).toMatch(/obligatoria/)
+  })
+
+  it('separa kilogramos en libras y onzas enteras', () => {
+    expect(kilogramsToPoundsAndOunces(9.1)).toEqual({
+      pounds: 20,
+      ounces: 1,
+    })
+    expect(poundsAndOuncesToKilograms(20, 1)).toBeCloseTo(9.1, 1)
+  })
+
+  it('rechaza libras decimales y onzas fuera de 0–15', () => {
+    const baseValues = {
+      sex: 'female',
+      dateOfBirth: '2023-07-28',
+      assessmentDate: '2026-07-28',
+      weightUnit: 'lb',
+      lengthHeight: '85',
+      measurementMode: 'standing',
+    }
+
+    expect(
+      validateAssessment({ ...baseValues, weight: '20.5', weightOunces: '0' }).weight,
+    ).toMatch(/número entero/)
+    expect(
+      validateAssessment({ ...baseValues, weight: '20', weightOunces: '16' })
+        .weightOunces,
+    ).toMatch(/0 y 15/)
+  })
+})
+
 describe('clasificaciones', () => {
   it('respeta los puntos de corte de desnutrición aguda', () => {
     expect(__testing.classifyAcute(-3.01).shortLabel).toBe('DA severa')
@@ -63,6 +112,8 @@ describe('cálculo con patrones OMS', () => {
       dateOfBirth: '2023-07-28',
       assessmentDate: '2026-07-28',
       weight: '9.1',
+      weightOunces: '0',
+      weightUnit: 'kg',
       lengthHeight: '85',
       measurementMode: 'standing',
     })
@@ -73,5 +124,41 @@ describe('cálculo con patrones OMS', () => {
     expect(acute.zScore).toBeLessThan(-2)
     expect(acute.zScore).toBeGreaterThanOrEqual(-3)
     expect(acute.classification.shortLabel).toBe('DA moderada')
+  })
+
+  it('produce el mismo resultado cuando el peso se ingresa en libras', async () => {
+    const result = await evaluateNutrition({
+      sex: 'female',
+      dateOfBirth: '2023-07-28',
+      assessmentDate: '2026-07-28',
+      weight: '20',
+      weightOunces: '1',
+      weightUnit: 'lb',
+      lengthHeight: '85',
+      measurementMode: 'standing',
+    })
+
+    expect(result.measurements.weight).toBeCloseTo(9.1, 1)
+    expect(result.measurements.weightPounds).toBe(20)
+    expect(result.measurements.weightOunces).toBe(1)
+  })
+
+  it('rechaza combinaciones fuera de los límites de plausibilidad OMS', async () => {
+    await expect(
+      evaluateNutrition({
+        sex: 'female',
+        dateOfBirth: '2023-07-28',
+        assessmentDate: '2026-07-28',
+        weight: '40',
+        weightOunces: '0',
+        weightUnit: 'kg',
+        lengthHeight: '85',
+        measurementMode: 'standing',
+      }),
+    ).rejects.toMatchObject({
+      validationErrors: {
+        weight: expect.stringMatching(/plausibilidad OMS|compatible/),
+      },
+    })
   })
 })
