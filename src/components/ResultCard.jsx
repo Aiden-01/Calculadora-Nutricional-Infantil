@@ -4,23 +4,27 @@ import ZScoreScale from './ZScoreScale.jsx'
 const toneStyles = {
   healthy: {
     badge: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-    border: 'border-emerald-200/80',
+    border: 'border-emerald-300',
     icon: 'bg-emerald-50 text-emerald-700',
+    shadow: 'shadow-[0_18px_55px_rgba(16,185,129,0.10)]',
   },
   warning: {
     badge: 'bg-amber-50 text-amber-800 ring-amber-200',
-    border: 'border-amber-200/90',
+    border: 'border-amber-300',
     icon: 'bg-amber-50 text-amber-700',
+    shadow: 'shadow-[0_18px_55px_rgba(245,158,11,0.11)]',
   },
   danger: {
     badge: 'bg-orange-50 text-orange-800 ring-orange-200',
-    border: 'border-orange-200/90',
+    border: 'border-orange-300',
     icon: 'bg-orange-50 text-orange-700',
+    shadow: 'shadow-[0_18px_55px_rgba(249,115,22,0.12)]',
   },
   critical: {
     badge: 'bg-rose-50 text-rose-800 ring-rose-200',
-    border: 'border-rose-200/90',
+    border: 'border-rose-300',
     icon: 'bg-rose-50 text-rose-700',
+    shadow: 'shadow-[0_18px_55px_rgba(244,63,94,0.12)]',
   },
 }
 
@@ -37,7 +41,7 @@ export default function ResultCard({ indicator, featured = false }) {
 
   return (
     <article
-      className={`min-w-0 rounded-[24px] border bg-white p-4 shadow-[0_18px_55px_rgba(24,64,68,0.07)] min-[380px]:p-5 sm:rounded-[26px] ${tone.border} ${
+      className={`min-w-0 rounded-[24px] border-2 bg-white p-4 min-[380px]:p-5 sm:rounded-[26px] ${tone.border} ${tone.shadow} ${
         featured ? 'sm:p-6' : ''
       }`}
     >
