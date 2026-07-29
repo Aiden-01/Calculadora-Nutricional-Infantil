@@ -321,8 +321,8 @@ function App() {
               <FieldError message={errors.sex} />
             </fieldset>
 
-            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-              <label className="block">
+            <div className="mt-5 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1">
+              <label className="block min-w-0">
                 <span className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700">
                   <CalendarDays size={16} className="text-teal-700" />
                   Fecha de nacimiento
@@ -340,7 +340,7 @@ function App() {
                 <FieldError id="dateOfBirth-error" message={errors.dateOfBirth} />
               </label>
 
-              <label className="block">
+              <label className="block min-w-0">
                 <span className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700">
                   <CalendarDays size={16} className="text-teal-700" />
                   Fecha de evaluación

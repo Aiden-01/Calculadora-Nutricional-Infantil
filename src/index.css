@@ -37,7 +37,11 @@ label {
 }
 
 .form-control {
+  display: block;
+  box-sizing: border-box;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 47px;
   border: 1px solid #dbe3e5;
   border-radius: 0.9rem;
@@ -77,6 +81,10 @@ label {
 input[type="date"]::-webkit-calendar-picker-indicator {
   opacity: 0.55;
   cursor: pointer;
+}
+
+input[type="date"].form-control {
+  min-inline-size: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
