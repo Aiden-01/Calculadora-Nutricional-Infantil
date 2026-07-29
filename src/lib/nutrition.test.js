@@ -143,22 +143,51 @@ describe('cálculo con patrones OMS', () => {
     expect(result.measurements.weightOunces).toBe(1)
   })
 
-  it('rechaza combinaciones fuera de los límites de plausibilidad OMS', async () => {
-    await expect(
-      evaluateNutrition({
-        sex: 'female',
-        dateOfBirth: '2023-07-28',
-        assessmentDate: '2026-07-28',
-        weight: '40',
-        weightOunces: '0',
-        weightUnit: 'kg',
-        lengthHeight: '85',
-        measurementMode: 'standing',
-      }),
-    ).rejects.toMatchObject({
-      validationErrors: {
-        weight: expect.stringMatching(/plausibilidad OMS|compatible/),
-      },
+  it('marca combinaciones fuera de plausibilidad OMS sin bloquear el cálculo', async () => {
+    const result = await evaluateNutrition({
+      sex: 'female',
+      dateOfBirth: '2023-07-28',
+      assessmentDate: '2026-07-28',
+      weight: '40',
+      weightOunces: '0',
+      weightUnit: 'kg',
+      lengthHeight: '85',
+      measurementMode: 'standing',
     })
+
+    expect(result.plausibility.hasFlaggedValues).toBe(true)
+    expect(result.plausibility.flaggedIndicators).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: 'weight-for-length-height',
+        }),
+      ]),
+    )
+  })
+
+  it('calcula un caso extremo de poco más de un año con 12 lb y 62.5 cm', async () => {
+    const result = await evaluateNutrition({
+      sex: 'male',
+      dateOfBirth: '2025-06-15',
+      assessmentDate: '2026-07-28',
+      weight: '12',
+      weightOunces: '0',
+      weightUnit: 'lb',
+      lengthHeight: '62.5',
+      measurementMode: 'lying',
+    })
+
+    expect(result.measurements.weight).toBeCloseTo(5.44, 2)
+    expect(result.measurements.adjustedLengthHeight).toBe(62.5)
+    expect(result.indicators).toHaveLength(3)
+    expect(result.plausibility.hasFlaggedValues).toBe(true)
+    expect(result.plausibility.flaggedIndicators).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: 'length-height-for-age',
+          zScore: expect.any(Number),
+        }),
+      ]),
+    )
   })
 })

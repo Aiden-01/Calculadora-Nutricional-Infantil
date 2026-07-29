@@ -426,31 +426,19 @@ export async function evaluateNutrition(values) {
   const weightAgeIndicator = indicators.find(
     (indicator) => indicator.key === INDICATORS.WEIGHT_AGE,
   )
-  const plausibilityErrors = {}
-
-  if (heightAgeIndicator?.implausible) {
-    plausibilityErrors.lengthHeight =
-      'La longitud o talla no es compatible con la edad ingresada. Confirma la medición.'
-  }
-
-  if (weightAgeIndicator?.implausible) {
-    plausibilityErrors.weight =
-      'El peso no es compatible con la edad ingresada. Confirma el valor y la unidad.'
-  }
-
-  if (acuteIndicator?.implausible || bmiIndicator?.implausible) {
-    const combinationMessage =
-      'La combinación de peso y longitud/talla está fuera de los límites de plausibilidad OMS.'
-    plausibilityErrors.weight = combinationMessage
-    plausibilityErrors.lengthHeight = combinationMessage
-  }
-
-  if (Object.keys(plausibilityErrors).length > 0) {
-    throw createValidationError(
-      plausibilityErrors,
-      'Las mediciones están fuera de los límites de plausibilidad OMS.',
-    )
-  }
+  const flaggedIndicators = [
+    acuteIndicator,
+    heightAgeIndicator,
+    weightAgeIndicator,
+    bmiIndicator,
+  ]
+    .filter((indicator) => indicator?.implausible)
+    .map(({ key, name, abbreviation, zScore }) => ({
+      key,
+      name,
+      abbreviation,
+      zScore,
+    }))
 
   const imperialWeight = kilogramsToPoundsAndOunces(weight)
 
@@ -473,6 +461,10 @@ export async function evaluateNutrition(values) {
     indicators,
     bmiIndicator,
     acuteAvailable: Boolean(acuteResult),
+    plausibility: {
+      hasFlaggedValues: flaggedIndicators.length > 0,
+      flaggedIndicators,
+    },
   }
 }
 

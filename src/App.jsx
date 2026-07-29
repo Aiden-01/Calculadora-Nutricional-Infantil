@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
-  AlertTriangle,
   Baby,
   CalendarDays,
   Calculator,
@@ -14,7 +13,9 @@ import {
   Sparkles,
   WifiOff,
 } from 'lucide-react'
+import ClinicalSummary from './components/ClinicalSummary.jsx'
 import NutriCalcMark from './components/NutriCalcMark.jsx'
+import PlausibilityNotice from './components/PlausibilityNotice.jsx'
 import ResultCard from './components/ResultCard.jsx'
 import { todayInputValue } from './lib/dates.js'
 import { OFFLINE_READY_EVENT, offlineSupportIsReady } from './pwa.js'
@@ -633,6 +634,8 @@ function App() {
                   </div>
                 </div>
 
+                <ClinicalSummary indicators={result.indicators} />
+
                 {!result.acuteAvailable && (
                   <div className="flex gap-3 rounded-[24px] border border-amber-200 bg-amber-50 p-4 text-amber-900">
                     <Info className="mt-0.5 shrink-0" size={21} />
@@ -643,6 +646,10 @@ function App() {
                     </p>
                   </div>
                 )}
+
+                <PlausibilityNotice
+                  indicators={result.plausibility.flaggedIndicators}
+                />
 
                 <div className="grid gap-5 xl:grid-cols-2">
                   {result.indicators.map((indicator, index) => (
@@ -741,7 +748,7 @@ function App() {
             Herramienta de apoyo. Ante signos de peligro o resultados extremos, confirma las
             mediciones y aplica el protocolo clínico institucional vigente.
           </p>
-          <p className="pt-2 text-slate-600">
+          <p className="pt-2 text-center text-slate-600">
             © 2026 <strong className="font-bold text-slate-800">hercor.nexus</strong> — Todos los
             derechos reservados
           </p>
