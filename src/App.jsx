@@ -327,16 +327,18 @@ function App() {
                   <CalendarDays size={16} className="text-teal-700" />
                   Fecha de nacimiento
                 </span>
-                <input
-                  type="date"
-                  name="dateOfBirth"
-                  value={values.dateOfBirth}
-                  max={values.assessmentDate || today}
-                  onInput={updateField}
-                  aria-invalid={Boolean(errors.dateOfBirth)}
-                  aria-describedby={errors.dateOfBirth ? 'dateOfBirth-error' : undefined}
-                  className="form-control"
-                />
+                <div className="date-control">
+                  <input
+                    type="date"
+                    name="dateOfBirth"
+                    value={values.dateOfBirth}
+                    max={values.assessmentDate || today}
+                    onInput={updateField}
+                    aria-invalid={Boolean(errors.dateOfBirth)}
+                    aria-describedby={errors.dateOfBirth ? 'dateOfBirth-error' : undefined}
+                    className="form-control date-control-input"
+                  />
+                </div>
                 <FieldError id="dateOfBirth-error" message={errors.dateOfBirth} />
               </label>
 
@@ -345,17 +347,19 @@ function App() {
                   <CalendarDays size={16} className="text-teal-700" />
                   Fecha de evaluación
                 </span>
-                <input
-                  type="date"
-                  name="assessmentDate"
-                  value={values.assessmentDate}
-                  min={values.dateOfBirth || undefined}
-                  max={today}
-                  onInput={updateField}
-                  aria-invalid={Boolean(errors.assessmentDate)}
-                  aria-describedby={errors.assessmentDate ? 'assessmentDate-error' : undefined}
-                  className="form-control"
-                />
+                <div className="date-control">
+                  <input
+                    type="date"
+                    name="assessmentDate"
+                    value={values.assessmentDate}
+                    min={values.dateOfBirth || undefined}
+                    max={today}
+                    onInput={updateField}
+                    aria-invalid={Boolean(errors.assessmentDate)}
+                    aria-describedby={errors.assessmentDate ? 'assessmentDate-error' : undefined}
+                    className="form-control date-control-input"
+                  />
+                </div>
                 <FieldError id="assessmentDate-error" message={errors.assessmentDate} />
               </label>
             </div>

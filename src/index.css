@@ -83,8 +83,46 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }
 
-input[type="date"].form-control {
+.date-control {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid #dbe3e5;
+  border-radius: 0.9rem;
+  background: #fff;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.date-control:focus-within {
+  border-color: #0f766e;
+  box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.1);
+}
+
+input[type="date"].date-control-input {
+  box-sizing: border-box;
+  inline-size: 100%;
   min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type="date"].date-control-input:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+input[type="date"].date-control-input::-webkit-date-and-time-value {
+  min-width: 0;
+  text-align: left;
 }
 
 @media (prefers-reduced-motion: reduce) {
