@@ -610,7 +610,9 @@ function App() {
                         {result.age.formatted}
                       </h2>
                       <p className="mt-1 text-sm text-teal-100/75">
-                        {result.age.months} meses cumplidos · {result.age.days} días
+                        {result.age.months}{' '}
+                        {result.age.months === 1 ? 'mes cumplido' : 'meses cumplidos'} ·{' '}
+                        {result.age.days} {result.age.days === 1 ? 'día' : 'días'}
                       </p>
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-center">

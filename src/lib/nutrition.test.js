@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { differenceInDays, parseDateInput } from './dates.js'
+import {
+  differenceInCompletedMonths,
+  differenceInDays,
+  parseDateInput,
+} from './dates.js'
 import {
   __testing,
   adjustLengthHeight,
@@ -27,6 +31,43 @@ describe('fechas de evaluación', () => {
     })
     expect(errors.dateOfBirth).toMatch(/menores de 5 años/)
   })
+
+  it.each([
+    ['cumple exactamente un año', '2025-08-02', '2026-08-02', 12, 365],
+    ['está un día antes de cumplir un año', '2025-08-02', '2026-08-01', 11, 364],
+    ['está varios días después de cumplir un año', '2025-08-02', '2026-08-17', 12, 380],
+    ['cumple exactamente un nuevo mes', '2025-01-15', '2026-02-15', 13, 396],
+    ['está un día antes de completar un nuevo mes', '2025-01-15', '2026-02-14', 12, 395],
+    ['es menor de un mes', '2026-08-02', '2026-08-17', 0, 15],
+    ['tiene varios años', '2023-08-02', '2026-08-02', 36, 1096],
+  ])(
+    'calcula meses calendario sin alterar los días cuando %s',
+    (_scenario, birthValue, assessmentValue, expectedMonths, expectedDays) => {
+      const birth = parseDateInput(birthValue)
+      const assessment = parseDateInput(assessmentValue)
+
+      expect(differenceInCompletedMonths(birth, assessment)).toBe(expectedMonths)
+      expect(differenceInDays(birth, assessment)).toBe(expectedDays)
+    },
+  )
+
+  it.each([
+    ['2024-02-29', '2025-02-28', 11],
+    ['2024-02-29', '2025-03-01', 12],
+    ['2025-01-31', '2025-02-28', 0],
+    ['2025-01-31', '2025-03-30', 1],
+    ['2025-01-31', '2025-03-31', 2],
+    ['2025-04-30', '2025-05-29', 0],
+    ['2025-04-30', '2025-05-30', 1],
+  ])(
+    'respeta meses bisiestos y nacimientos al final de mes: %s → %s',
+    (birthValue, assessmentValue, expected) => {
+      const birth = parseDateInput(birthValue)
+      const assessment = parseDateInput(assessmentValue)
+
+      expect(differenceInCompletedMonths(birth, assessment)).toBe(expected)
+    },
+  )
 })
 
 describe('ajuste por posición', () => {
@@ -106,6 +147,59 @@ describe('clasificaciones', () => {
 })
 
 describe('cálculo con patrones OMS', () => {
+  it('mantiene los puntajes OMS del caso de 71 cm al corregir la edad visual', async () => {
+    const result = await evaluateNutrition({
+      sex: 'male',
+      dateOfBirth: '2025-08-02',
+      assessmentDate: '2026-08-02',
+      weight: '8',
+      weightOunces: '0',
+      weightUnit: 'kg',
+      lengthHeight: '71',
+      measurementMode: 'lying',
+    })
+
+    expect(result.age).toMatchObject({
+      days: 365,
+      months: 12,
+      formatted: '1 año',
+    })
+    expect(
+      result.indicators.map(({ key, zScore, percentile, classification }) => ({
+        key,
+        zScore,
+        percentile,
+        classification: classification.shortLabel,
+      })),
+    ).toEqual([
+      {
+        key: 'weight-for-length-height',
+        zScore: -0.9581888484598131,
+        percentile: 16.9,
+        classification: 'Normal',
+      },
+      {
+        key: 'length-height-for-age',
+        zScore: -1.994624797836528,
+        percentile: 2.3,
+        classification: 'Talla adecuada',
+      },
+      {
+        key: 'weight-for-age',
+        zScore: -1.702309653293424,
+        percentile: 4.4,
+        classification: 'Peso adecuado',
+      },
+    ])
+    expect(result.bmiIndicator).toMatchObject({
+      zScore: -0.7189457029388734,
+      percentile: 23.6,
+      classification: {
+        shortLabel: 'Normal',
+      },
+    })
+  })
+
   it('reproduce el ejemplo clínico de una niña de 3 años, 85 cm y 9.1 kg', async () => {
     const result = await evaluateNutrition({
       sex: 'female',

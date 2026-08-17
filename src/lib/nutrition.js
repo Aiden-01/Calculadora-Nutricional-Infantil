@@ -1,5 +1,6 @@
 import { loadTable, lookupLms, normalCdf } from '@pedi-growth/core'
 import {
+  differenceInCompletedMonths,
   differenceInDays,
   formatAge,
   isBeforeFifthBirthday,
@@ -445,7 +446,7 @@ export async function evaluateNutrition(values) {
   return {
     age: {
       days: ageInDays,
-      months: Math.floor(ageInDays / 30.4375),
+      months: differenceInCompletedMonths(dateOfBirth, assessmentDate),
       formatted: formatAge(dateOfBirth, assessmentDate),
     },
     measurements: {
