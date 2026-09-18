@@ -9,8 +9,10 @@ import {
   adjustLengthHeight,
   evaluateNutrition,
   kilogramsToPoundsAndOunces,
+  normalizeLengthForAge,
   poundsAndOuncesToKilograms,
   validateAssessment,
+  weightToKg,
 } from './nutrition.js'
 
 describe('fechas de evaluación', () => {
@@ -68,11 +70,24 @@ describe('fechas de evaluación', () => {
       expect(differenceInCompletedMonths(birth, assessment)).toBe(expected)
     },
   )
+
+  it.each([
+    ['2026-09-25', 16],
+    ['2026-09-26', 17],
+    ['2026-09-27', 17],
+  ])('calcula la frontera mensual MSPAS el %s', (assessmentValue, expected) => {
+    expect(
+      differenceInCompletedMonths(
+        parseDateInput('2025-04-26'),
+        parseDateInput(assessmentValue),
+      ),
+    ).toBe(expected)
+  })
 })
 
 describe('ajuste por posición', () => {
   it('suma 0.7 cm si un menor de 2 años fue medido de pie', () => {
-    expect(adjustLengthHeight(75, 365, 'standing')).toMatchObject({
+    expect(adjustLengthHeight(75, 12, 'standing')).toMatchObject({
       adjusted: 75.7,
       correction: 0.7,
       expectedMode: 'lying',
@@ -80,12 +95,26 @@ describe('ajuste por posición', () => {
   })
 
   it('resta 0.7 cm si un mayor de 2 años fue medido acostado', () => {
-    expect(adjustLengthHeight(90, 900, 'lying')).toMatchObject({
+    expect(adjustLengthHeight(90, 29, 'lying')).toMatchObject({
       adjusted: 89.3,
       correction: -0.7,
       expectedMode: 'standing',
     })
   })
+
+  it.each([
+    [23, 'lying', 80, 'length', 80, 0],
+    [23, 'standing', 80, 'length', 80.7, 0.7],
+    [24, 'standing', 80, 'height', 80, 0],
+    [24, 'lying', 80, 'height', 79.3, -0.7],
+  ])(
+    'normaliza el cambio de referencia a los %i meses en posición %s',
+    (completedMonths, position, measuredValue, referenceType, value, adjustedBy) => {
+      expect(
+        normalizeLengthForAge({ completedMonths, position, measuredValue }),
+      ).toMatchObject({ referenceType, value, adjustedBy })
+    },
+  )
 })
 
 describe('validación de entradas', () => {
@@ -180,24 +209,30 @@ describe('cálculo con patrones OMS', () => {
       },
       {
         key: 'length-height-for-age',
-        zScore: -1.994624797836528,
+        zScore: -1.9983119250702739,
         percentile: 2.3,
         classification: 'Talla adecuada',
       },
       {
         key: 'weight-for-age',
-        zScore: -1.702309653293424,
+        zScore: -1.7040403111511992,
         percentile: 4.4,
         classification: 'Peso adecuado',
       },
     ])
     expect(result.bmiIndicator).toMatchObject({
-      zScore: -0.7189457029388734,
+      zScore: -0.7181928478259277,
       percentile: 23.6,
       classification: {
         shortLabel: 'Normal',
       },
     })
+  })
+
+  it('aplica la conversión operacional MSPAS sin redondear el peso interno', () => {
+    expect(weightToKg({ unit: 'lb', pounds: 12, ounces: 0 })).toBe(12 / 2.2)
+    expect(poundsAndOuncesToKilograms(12, 0)).toBe(12 / 2.2)
+    expect(weightToKg({ unit: 'kg', kilograms: 5.456789 })).toBe(5.456789)
   })
 
   it('reproduce el ejemplo clínico de una niña de 3 años, 85 cm y 9.1 kg', async () => {
@@ -271,17 +306,71 @@ describe('cálculo con patrones OMS', () => {
       measurementMode: 'lying',
     })
 
-    expect(result.measurements.weight).toBeCloseTo(5.44, 2)
+    expect(result.measurements.weight).toBe(5.45)
+    expect(result.measurements.weightRaw).toBe(12 / 2.2)
     expect(result.measurements.adjustedLengthHeight).toBe(62.5)
     expect(result.indicators).toHaveLength(3)
-    expect(result.plausibility.hasFlaggedValues).toBe(true)
-    expect(result.plausibility.flaggedIndicators).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          key: 'length-height-for-age',
-          zScore: expect.any(Number),
-        }),
-      ]),
-    )
+    expect(result.plausibility.hasFlaggedValues).toBe(false)
+    expect(result.indicators[1].classification.shortLabel).toBe('Retardo severo')
+  })
+
+  it.each(['2026-09-07', '2026-09-18'])(
+    'reproduce el caso MSPAS con evaluación el %s',
+    async (assessmentDate) => {
+      const result = await evaluateNutrition({
+        sex: 'male',
+        dateOfBirth: '2025-04-26',
+        assessmentDate,
+        weight: '12',
+        weightOunces: '0',
+        weightUnit: 'lb',
+        lengthHeight: '63.5',
+        measurementMode: 'lying',
+      })
+      const byKey = Object.fromEntries(
+        result.indicators.map((indicator) => [indicator.key, indicator]),
+      )
+      expect(result.age.months).toBe(16)
+      expect(result.measurements.weight).toBe(5.45)
+      expect(result.measurements.weightRaw).toBe(12 / 2.2)
+      expect(byKey['weight-for-length-height'].classification.shortLabel).toBe(
+        'DA moderada',
+      )
+      expect(byKey['length-height-for-age'].classification.shortLabel).toBe(
+        'Retardo severo',
+      )
+      expect(byKey['weight-for-age'].classification.shortLabel).toBe(
+        'Bajo peso severo',
+      )
+      expect(byKey['weight-for-length-height'].zScore).toBeCloseTo(
+        -2.9777471891956426,
+        12,
+      )
+      expect(byKey['length-height-for-age'].zScore).toBeCloseTo(
+        -6.466200168048848,
+        12,
+      )
+      expect(byKey['weight-for-age'].zScore).toBeCloseTo(-5.3468355565397125, 12)
+    },
+  )
+
+  it('mantiene P/L independiente de la fecha de evaluación', async () => {
+    const base = {
+      sex: 'male',
+      dateOfBirth: '2025-04-26',
+      weight: '12',
+      weightOunces: '0',
+      weightUnit: 'lb',
+      lengthHeight: '63.5',
+      measurementMode: 'lying',
+    }
+    const [first, second] = await Promise.all([
+      evaluateNutrition({ ...base, assessmentDate: '2026-09-07' }),
+      evaluateNutrition({ ...base, assessmentDate: '2026-09-18' }),
+    ])
+    const acuteZ = (result) =>
+      result.indicators.find(({ key }) => key === 'weight-for-length-height').zScore
+
+    expect(acuteZ(first)).toBe(acuteZ(second))
   })
 })

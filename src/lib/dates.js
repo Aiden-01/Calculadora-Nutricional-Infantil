@@ -23,7 +23,7 @@ export function differenceInDays(start, end) {
   return Math.floor((endUtc - startUtc) / DAY_MS)
 }
 
-export function differenceInCompletedMonths(start, end) {
+export function getCompletedMonths(start, end) {
   let months =
     (end.getFullYear() - start.getFullYear()) * 12 +
     (end.getMonth() - start.getMonth())
@@ -33,6 +33,9 @@ export function differenceInCompletedMonths(start, end) {
 
   return months
 }
+
+// Kept as an alias for callers that used the previous name.
+export const differenceInCompletedMonths = getCompletedMonths
 
 export function isBeforeFifthBirthday(dateOfBirth, assessmentDate) {
   const fifthBirthday = new Date(

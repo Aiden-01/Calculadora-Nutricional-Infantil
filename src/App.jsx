@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
+  AlertTriangle,
   Baby,
   CalendarDays,
   Calculator,
@@ -131,7 +132,7 @@ function App() {
       return {
         ...current,
         weightUnit: nextUnit,
-        weight: Number.isFinite(converted) ? converted.toFixed(2) : current.weight,
+        weight: Number.isFinite(converted) ? String(converted) : current.weight,
         weightOunces: '0',
       }
     })
@@ -626,7 +627,9 @@ function App() {
                       </div>
                       <div className="rounded-2xl bg-white/8 px-3 py-2.5">
                         <p className="text-[10px] font-semibold uppercase text-teal-200">
-                          {result.age.days < 731 ? 'Longitud' : 'Talla'}
+                          {result.measurements.adjustment.referenceType === 'length'
+                            ? 'Longitud'
+                            : 'Talla'}
                         </p>
                         <p className="mt-0.5 font-bold">
                           {result.measurements.adjustedLengthHeight} cm

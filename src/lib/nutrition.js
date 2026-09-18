@@ -1,14 +1,16 @@
 import { loadTable, lookupLms, normalCdf } from '@pedi-growth/core'
 import {
-  differenceInCompletedMonths,
   differenceInDays,
   formatAge,
+  getCompletedMonths,
   isBeforeFifthBirthday,
   parseDateInput,
   todayInputValue,
 } from './dates.js'
 
 const KILOGRAMS_PER_POUND = 0.45359237
+const POUNDS_PER_KILOGRAM_MSPAS = 2.2
+const DAYS_PER_WHO_MONTH = 30.4375
 
 const INDICATORS = {
   ACUTE: 'weight-for-length-height',
@@ -41,13 +43,26 @@ export function convertWeight(value, fromUnit, toUnit) {
 }
 
 export function poundsAndOuncesToKilograms(pounds, ounces = 0) {
+  return weightToKg({ unit: 'lb', pounds, ounces })
+}
+
+export function weightToKg({ unit, kilograms, pounds, ounces = 0 }) {
+  if (unit === 'kg') {
+    const numericKilograms = Number(kilograms)
+    return Number.isFinite(numericKilograms) ? numericKilograms : Number.NaN
+  }
+
+  if (unit !== 'lb') return Number.NaN
+
   const numericPounds = Number(pounds)
   const numericOunces = Number(ounces)
   if (!Number.isFinite(numericPounds) || !Number.isFinite(numericOunces)) {
     return Number.NaN
   }
 
-  return (numericPounds + numericOunces / 16) * KILOGRAMS_PER_POUND
+  // MSPAS Guatemala operationally uses 1 kg = 2.2 lb. Dividing by 2.2,
+  // rather than multiplying by the SI factor, matches its clinical cutoffs.
+  return (numericPounds + numericOunces / 16) / POUNDS_PER_KILOGRAM_MSPAS
 }
 
 export function kilogramsToPoundsAndOunces(kilograms) {
@@ -65,9 +80,12 @@ export function kilogramsToPoundsAndOunces(kilograms) {
 
 function weightInKilograms(values) {
   const unit = values.weightUnit || 'kg'
-  return unit === 'lb'
-    ? poundsAndOuncesToKilograms(values.weight, values.weightOunces)
-    : convertWeight(values.weight, 'kg', 'kg')
+  return weightToKg({
+    unit,
+    kilograms: values.weight,
+    pounds: values.weight,
+    ounces: values.weightOunces,
+  })
 }
 
 function createValidationError(errors, message = 'Hay datos pendientes de revisar.') {
@@ -192,23 +210,44 @@ export function validateAssessment(values) {
   return errors
 }
 
-export function expectedMeasurementMode(ageInDays) {
-  return ageInDays < 731 ? 'lying' : 'standing'
+export function expectedMeasurementMode(completedMonths) {
+  return completedMonths < 24 ? 'lying' : 'standing'
 }
 
-export function adjustLengthHeight(lengthHeight, ageInDays, measurementMode) {
-  const expectedMode = expectedMeasurementMode(ageInDays)
+export function normalizeLengthForAge({ completedMonths, measuredValue, position }) {
+  const expectedMode = expectedMeasurementMode(completedMonths)
+  const referenceType = expectedMode === 'lying' ? 'length' : 'height'
 
-  if (expectedMode === measurementMode) {
-    return { adjusted: lengthHeight, correction: 0, expectedMode }
+  if (expectedMode === position) {
+    return {
+      adjusted: measuredValue,
+      value: measuredValue,
+      correction: 0,
+      adjustedBy: 0,
+      wasAdjusted: false,
+      expectedMode,
+      referenceType,
+    }
   }
 
   const correction = expectedMode === 'lying' ? 0.7 : -0.7
   return {
-    adjusted: Math.round((lengthHeight + correction) * 10) / 10,
+    adjusted: measuredValue + correction,
+    value: measuredValue + correction,
     correction,
+    adjustedBy: correction,
+    wasAdjusted: true,
     expectedMode,
+    referenceType,
   }
+}
+
+export function adjustLengthHeight(lengthHeight, completedMonths, measurementMode) {
+  return normalizeLengthForAge({
+    completedMonths,
+    measuredValue: lengthHeight,
+    position: measurementMode,
+  })
 }
 
 function classifyAcute(zScore) {
@@ -340,18 +379,20 @@ export async function evaluateNutrition(values) {
   const dateOfBirth = parseDateInput(values.dateOfBirth)
   const assessmentDate = parseDateInput(values.assessmentDate)
   const ageInDays = differenceInDays(dateOfBirth, assessmentDate)
+  const completedMonths = getCompletedMonths(dateOfBirth, assessmentDate)
+  const ageIndex = completedMonths * DAYS_PER_WHO_MONTH
   const weight = weightInKilograms(values)
   const measuredLengthHeight = Number(values.lengthHeight)
-  const adjustment = adjustLengthHeight(
-    measuredLengthHeight,
-    ageInDays,
-    values.measurementMode,
-  )
+  const adjustment = normalizeLengthForAge({
+    completedMonths,
+    measuredValue: measuredLengthHeight,
+    position: values.measurementMode,
+  })
   const lengthHeight = adjustment.adjusted
   const bmi = weight / (lengthHeight / 100) ** 2
   const sex = values.sex
   const sexKey = sex === 'male' ? 'boys' : 'girls'
-  const acuteTable = ageInDays < 731 ? `wfl-${sexKey}` : `wfh-${sexKey}`
+  const acuteTable = adjustment.referenceType === 'length' ? `wfl-${sexKey}` : `wfh-${sexKey}`
 
   const [acuteResult, heightAgeResult, weightAgeResult, bmiAgeResult] = await Promise.all([
     calculateWhoZScore({
@@ -361,17 +402,17 @@ export async function evaluateNutrition(values) {
     }),
     calculateWhoZScore({
       tableName: `lhfa-${sexKey}-0-5`,
-      index: ageInDays,
+      index: ageIndex,
       measurement: lengthHeight,
     }),
     calculateWhoZScore({
       tableName: `wfa-${sexKey}-0-5`,
-      index: ageInDays,
+      index: ageIndex,
       measurement: weight,
     }),
     calculateWhoZScore({
       tableName: `bfa-${sexKey}-0-5`,
-      index: ageInDays,
+      index: ageIndex,
       measurement: bmi,
     }),
   ])
@@ -381,8 +422,8 @@ export async function evaluateNutrition(values) {
       acuteResult,
       {
         key: INDICATORS.ACUTE,
-        name: ageInDays < 731 ? 'Peso para longitud' : 'Peso para talla',
-        abbreviation: ageInDays < 731 ? 'P/L' : 'P/T',
+        name: adjustment.referenceType === 'length' ? 'Peso para longitud' : 'Peso para talla',
+        abbreviation: adjustment.referenceType === 'length' ? 'P/L' : 'P/T',
         meaning: 'Estado nutricional actual',
       },
       classifyAcute,
@@ -391,8 +432,8 @@ export async function evaluateNutrition(values) {
       heightAgeResult,
       {
         key: INDICATORS.HEIGHT_AGE,
-        name: ageInDays < 731 ? 'Longitud para edad' : 'Talla para edad',
-        abbreviation: ageInDays < 731 ? 'L/E' : 'T/E',
+        name: adjustment.referenceType === 'length' ? 'Longitud para edad' : 'Talla para edad',
+        abbreviation: adjustment.referenceType === 'length' ? 'L/E' : 'T/E',
         meaning: 'Crecimiento longitudinal',
       },
       classifyHeightAge,
@@ -441,22 +482,27 @@ export async function evaluateNutrition(values) {
       zScore,
     }))
 
-  const imperialWeight = kilogramsToPoundsAndOunces(weight)
+  const imperialWeight =
+    (values.weightUnit || 'kg') === 'lb'
+      ? { pounds: Number(values.weight), ounces: Number(values.weightOunces) }
+      : kilogramsToPoundsAndOunces(weight)
 
   return {
     age: {
       days: ageInDays,
-      months: differenceInCompletedMonths(dateOfBirth, assessmentDate),
+      months: completedMonths,
       formatted: formatAge(dateOfBirth, assessmentDate),
     },
     measurements: {
       weight: Math.round(weight * 100) / 100,
+      weightRaw: weight,
       weightPounds: imperialWeight.pounds,
       weightOunces: imperialWeight.ounces,
       measuredLengthHeight,
       adjustedLengthHeight: lengthHeight,
       adjustment,
       bmi: Math.round(bmi * 100) / 100,
+      bmiRaw: bmi,
       mode: values.measurementMode,
     },
     indicators,
